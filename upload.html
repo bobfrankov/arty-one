@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Upload Artwork · Arty-one</title>
+  <link rel="stylesheet" href="css/main.css" />
+  <script src="js/data.js"></script>
+  <script src="js/auth.js"></script>
+</head>
+<body>
+
+<nav class="nav">
+  <a href="dashboard.html" class="nav__back">← Back</a>
+  <span class="nav__title" id="nav-title">Upload Artwork</span>
+  <span class="nav__action"></span>
+</nav>
+
+<div class="page" style="padding-top:16px;">
+
+  <!-- Image upload zone -->
+  <div id="upload-zone" class="upload-zone">
+    <input type="file" id="img-input" accept="image/*" />
+    <div class="upload-zone__icon">🖼️</div>
+    <div class="upload-zone__text"><strong>Click to choose image</strong><br>JPEG, PNG, WEBP · Max recommended 4 MB</div>
+  </div>
+
+  <!-- Image preview (hidden until selected) -->
+  <div id="upload-preview" class="upload-preview" style="display:none;">
+    <img id="preview-img" src="" alt="Preview" />
+    <div class="upload-preview__change">
+      <label for="img-input-2" class="btn btn--secondary btn--sm" style="cursor:pointer;">Change image</label>
+      <input type="file" id="img-input-2" accept="image/*" style="display:none;" />
+    </div>
+  </div>
+
+  <!-- Fields -->
+  <div class="form-group">
+    <label class="form-label" for="f-title">Title <span style="color:var(--red)">*</span></label>
+    <input class="form-input" type="text" id="f-title" placeholder="e.g. Morning Light" />
+  </div>
+
+  <div class="form-group">
+    <label class="form-label" for="f-medium">Medium</label>
+    <input class="form-input" type="text" id="f-medium" placeholder="e.g. Oil on canvas" />
+  </div>
+
+  <div class="form-group">
+    <label class="form-label" for="f-dimensions">Dimensions</label>
+    <input class="form-input" type="text" id="f-dimensions" placeholder="e.g. 60 × 80 cm" />
+  </div>
+
+  <div class="form-group">
+    <label class="form-label" for="f-year">Year</label>
+    <input class="form-input" type="text" id="f-year" placeholder="e.g. 2024" inputmode="numeric" />
+  </div>
+
+  <div class="form-group">
+    <label class="form-label" for="f-price">Price in £ <span style="color:var(--lgray);font-weight:400;">(leave blank for "Price on request")</span></label>
+    <input class="form-input" type="text" id="f-price" placeholder="e.g. 1200" inputmode="numeric" />
+  </div>
+
+  <div class="form-group">
+    <label class="form-label" for="f-desc">Description</label>
+    <textarea class="form-textarea" id="f-desc" placeholder="Tell us about this work — inspiration, technique, story…" rows="4"></textarea>
+  </div>
+
+  <!-- Availability toggle -->
+  <div class="toggle-row">
+    <span class="toggle-label" id="toggle-label">Available for sale</span>
+    <label class="toggle">
+      <input type="checkbox" id="f-available" checked />
+      <span class="toggle__track"></span>
+    </label>
+  </div>
+
+  <p class="form-error" id="form-error" style="margin-bottom:12px;min-height:18px;"></p>
+
+  <button class="btn btn--primary btn--full" id="save-btn" onclick="handleSave()">Save &amp; Generate QR Code</button>
+
+  <!-- Delete button (edit mode only) -->
+  <div id="delete-row" style="display:none;text-align:center;margin-top:16px;">
+    <button class="btn btn--danger" onclick="handleDelete()">Delete this artwork</button>
+  </div>
+
+  <!-- QR Section (shown after save) -->
+  <div class="qr-section" id="qr-section" style="display:none;">
+    <div class="qr-section__title">QR Code Generated ✓</div>
+    <div class="qr-section__note">Requires internet to display. Scan to open the artwork page.</div>
+    <img id="qr-img" src="" alt="QR Code" width="200" height="200" />
+    <div class="qr-section__url" id="qr-url"></div>
+    <a id="qr-download" href="#" download="arty-one-qr.png" class="btn btn--secondary btn--sm">↓ Download QR</a>
+  </div>
+
+</div>
+
+<script>
+  // ── Guard ──────────────────────────────────────────────────────────────────
+  const user = Auth.requireAuth();
+  if (!user) throw new Error('Unauthorized');
+
+  function esc(s) {
+    return String(s)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ── Edit mode detection ────────────────────────────────────────────────────
+  const params = new URLSearchParams(window.location.search);
+  const editId = params.get('id');
+  let currentImageBase64 = null;
+  let editArtwork = null;
+
+  if (editId) {
+    editArtwork = Data.getArtwork(editId);
+    if (!editArtwork || editArtwork.artistId !== user.id) {
+      window.location.replace('dashboard.html');
+    } else {
+      document.getElementById('nav-title').textContent = 'Edit Artwork';
+      document.getElementById('save-btn').textContent = 'Save Changes & Update QR';
+      document.getElementById('delete-row').style.display = 'block';
+      prefillForm(editArtwork);
+    }
+  }
+
+  function prefillForm(a) {
+    document.getElementById('f-title').value = a.title || '';
+    document.getElementById('f-medium').value = a.medium || '';
+    document.getElementById('f-dimensions').value = a.dimensions || '';
+    document.getElementById('f-year').value = a.year || '';
+    document.getElementById('f-price').value = a.price || '';
+    document.getElementById('f-desc').value = a.description || '';
+    document.getElementById('f-available').checked = a.available !== false;
+    updateToggleLabel();
+    if (a.image) {
+      currentImageBase64 = a.image;
+      showPreview(a.image);
+    }
+  }
+
+  // ── Toggle label ──────────────────────────────────────────────────────────
+  const toggle = document.getElementById('f-available');
+  function updateToggleLabel() {
+    document.getElementById('toggle-label').textContent = toggle.checked ? 'Available for sale' : 'Marked as sold';
+  }
+  toggle.addEventListener('change', updateToggleLabel);
+
+  // ── Image handling ────────────────────────────────────────────────────────
+  function showPreview(src) {
+    document.getElementById('upload-zone').style.display = 'none';
+    const preview = document.getElementById('upload-preview');
+    preview.style.display = 'block';
+    document.getElementById('preview-img').src = src;
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = e => resolve(e.target.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleFileChange(file) {
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      alert('Image is larger than 8 MB. Consider resizing it first to avoid storage issues.');
+    }
+    const b64 = await fileToBase64(file);
+    currentImageBase64 = b64;
+    showPreview(b64);
+  }
+
+  document.getElementById('img-input').addEventListener('change', e => handleFileChange(e.target.files[0]));
+  document.getElementById('img-input-2').addEventListener('change', e => handleFileChange(e.target.files[0]));
+
+  // ── Save ──────────────────────────────────────────────────────────────────
+  function handleSave() {
+    const err = document.getElementById('form-error');
+    err.textContent = '';
+
+    const title = document.getElementById('f-title').value.trim();
+    if (!title) { err.textContent = 'Please enter a title for this artwork.'; return; }
+
+    const data = {
+      title,
+      medium: document.getElementById('f-medium').value.trim(),
+      dimensions: document.getElementById('f-dimensions').value.trim(),
+      year: document.getElementById('f-year').value.trim(),
+      price: document.getElementById('f-price').value.trim(),
+      description: document.getElementById('f-desc').value.trim(),
+      available: toggle.checked,
+      image: currentImageBase64,
+    };
+
+    let artwork;
+    if (editArtwork) {
+      artwork = { ...editArtwork, ...data };
+      const ok = Data.saveArtwork(artwork);
+      if (!ok) return;
+    } else {
+      artwork = Data.createArtwork(user.id, data);
+    }
+
+    showQR(artwork);
+  }
+
+  function showQR(artwork) {
+    const artworkUrl = Data.getArtworkUrl(artwork);
+    const encoded = encodeURIComponent(artworkUrl);
+    const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encoded}`;
+
+    document.getElementById('qr-img').src = qrSrc;
+    document.getElementById('qr-url').textContent = artworkUrl;
+    document.getElementById('qr-download').href = qrSrc;
+    document.getElementById('qr-section').style.display = 'block';
+
+    document.getElementById('qr-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+    // Update edit state so subsequent saves update rather than create
+    if (!editArtwork) {
+      editArtwork = artwork;
+      window.history.replaceState({}, '', 'upload.html?id=' + artwork.id);
+      document.getElementById('nav-title').textContent = 'Edit Artwork';
+      document.getElementById('save-btn').textContent = 'Save Changes & Update QR';
+      document.getElementById('delete-row').style.display = 'block';
+    }
+  }
+
+  // ── Delete ────────────────────────────────────────────────────────────────
+  function handleDelete() {
+    if (!editArtwork) return;
+    if (!confirm(`Delete "${editArtwork.title}"? This cannot be undone.`)) return;
+    Data.deleteArtwork(editArtwork.id);
+    window.location.href = 'dashboard.html';
+  }
+</script>
+
+</body>
+</html>

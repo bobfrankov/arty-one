@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard · Arty-one</title>
+  <link rel="stylesheet" href="css/main.css" />
+  <script src="js/data.js"></script>
+  <script src="js/auth.js"></script>
+</head>
+<body>
+
+<!-- Black header -->
+<div id="dash-header" class="dash-header">
+  <div class="dash-header__info">
+    <div class="dash-header__name" id="hdr-name"></div>
+    <div class="dash-header__email" id="hdr-email"></div>
+  </div>
+  <a href="edit-profile.html" id="hdr-avatar" class="dash-header__avatar" title="Edit profile"></a>
+</div>
+
+<div class="page">
+
+  <!-- Stats -->
+  <div class="stat-grid" id="stats-row"></div>
+
+  <!-- Upload button -->
+  <a href="upload.html" class="btn btn--primary btn--full" style="margin-bottom:8px;">＋ Upload New Artwork</a>
+
+  <!-- Section header -->
+  <div class="section-header">
+    <span class="section-title">Your Artworks</span>
+    <a href="#" id="public-profile-link" class="edit-link">View public profile →</a>
+  </div>
+
+  <!-- Artwork list -->
+  <ul class="artwork-list" id="artwork-list"></ul>
+
+  <!-- Sign out -->
+  <div class="sign-out-row" style="margin-top:24px;">
+    <button class="sign-out-btn" onclick="Auth.logout()">Sign Out</button>
+  </div>
+
+</div>
+
+<script>
+  // ── Guard ──────────────────────────────────────────────────────────────────
+  const user = Auth.requireAuth();
+  if (!user) throw new Error('Unauthorized');
+
+  function esc(s) {
+    return String(s)
+      .replace(/&/g,'&amp;')
+      .replace(/</g,'&lt;')
+      .replace(/>/g,'&gt;')
+      .replace(/"/g,'&quot;');
+  }
+
+  // ── Render header ──────────────────────────────────────────────────────────
+  function renderHeader() {
+    const fresh = Data.getUser(user.id) || user;
+    document.getElementById('hdr-name').textContent = fresh.name;
+    document.getElementById('hdr-email').textContent = fresh.email;
+    const av = document.getElementById('hdr-avatar');
+    if (fresh.photo) {
+      av.innerHTML = `<img src="${fresh.photo}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" alt="Avatar" />`;
+    } else {
+      av.textContent = fresh.name.charAt(0).toUpperCase();
+    }
+    document.getElementById('public-profile-link').href = 'profile.html?me=1';
+  }
+
+  // ── Render stats ───────────────────────────────────────────────────────────
+  function renderStats(artworks) {
+    const total = artworks.length;
+    const available = artworks.filter(a => a.available).length;
+    const sold = total - available;
+    document.getElementById('stats-row').innerHTML = `
+      <div class="stat-card">
+        <div class="stat-card__number">${total}</div>
+        <div class="stat-card__label">Works</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card__number" style="color:var(--green)">${available}</div>
+        <div class="stat-card__label">Available</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card__number" style="color:var(--sold-gray)">${sold}</div>
+        <div class="stat-card__label">Sold</div>
+      </div>
+    `;
+  }
+
+  // ── Render artwork list ────────────────────────────────────────────────────
+  function renderList() {
+    const artworks = Data.getArtworksByArtist(user.id);
+    renderStats(artworks);
+
+    const list = document.getElementById('artwork-list');
+
+    if (artworks.length === 0) {
+      list.innerHTML = '';
+      list.insertAdjacentHTML('afterend', `
+        <div class="empty-state" id="empty-state">
+          <div class="empty-state__icon">🖼️</div>
+          <div class="empty-state__title">No artworks yet</div>
+          <div class="empty-state__text">Upload your first artwork to start building your gallery.</div>
+          <a href="upload.html" class="btn btn--primary">Upload Artwork</a>
+        </div>
+      `);
+      return;
+    }
+
+    // Remove empty state if present
+    const es = document.getElementById('empty-state');
+    if (es) es.remove();
+
+    // Sort newest first
+    const sorted = [...artworks].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    list.innerHTML = sorted.map(a => {
+      const thumb = a.image
+        ? `<img src="${a.image}" class="artwork-list-item__thumb" alt="${esc(a.title)}" />`
+        : `<div class="artwork-list-item__thumb artwork-list-item__thumb--empty">🖼️</div>`;
+      const badge = a.available
+        ? `<span class="badge badge--available">Available</span>`
+        : `<span class="badge badge--sold">Sold</span>`;
+      const price = a.price ? `£${esc(a.price)}` : 'Price on request';
+      return `
+        <li class="artwork-list-item">
+          ${thumb}
+          <div class="artwork-list-item__info">
+            <div class="artwork-list-item__title">${esc(a.title)}</div>
+            <div class="artwork-list-item__meta">
+              ${badge}
+              <span>${esc(price)}</span>
+              ${a.medium ? `<span>· ${esc(a.medium)}</span>` : ''}
+            </div>
+          </div>
+          <div class="artwork-list-item__actions">
+            <a href="upload.html?id=${esc(a.id)}" class="edit-link">Edit</a>
+            <button class="btn btn--danger btn--sm" onclick="deleteArtwork('${esc(a.id)}','${esc(a.title)}')">Delete</button>
+          </div>
+        </li>
+      `;
+    }).join('');
+  }
+
+  // ── Delete ─────────────────────────────────────────────────────────────────
+  function deleteArtwork(id, title) {
+    if (!confirm(`Delete "${title}"? This cannot be undone.`)) return;
+    Data.deleteArtwork(id);
+    renderList();
+  }
+
+  // ── Init ───────────────────────────────────────────────────────────────────
+  renderHeader();
+  renderList();
+</script>
+
+</body>
+</html>

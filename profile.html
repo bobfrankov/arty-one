@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Artist Profile · Arty-one</title>
+  <link rel="stylesheet" href="css/main.css" />
+  <script src="js/data.js"></script>
+  <script src="js/auth.js"></script>
+</head>
+<body>
+
+<nav class="nav">
+  <a href="#" class="nav__back" id="nav-back" onclick="history.back();return false;">← Back</a>
+  <span class="nav__title" id="nav-title">Profile</span>
+  <a href="dashboard.html" class="nav__action" id="nav-dashboard" style="display:none;">Dashboard →</a>
+</nav>
+
+<!-- Cover -->
+<div class="profile-cover">
+  <img id="cover-img" src="" alt="" style="display:none;" />
+</div>
+
+<!-- Body -->
+<div class="page--wide">
+  <div class="profile-body">
+
+    <div class="profile-avatar-wrap">
+      <div class="profile-avatar" id="profile-avatar">👤</div>
+    </div>
+
+    <h1 class="profile-name" id="profile-name"></h1>
+    <p class="profile-location" id="profile-location" style="display:none;"></p>
+    <p class="profile-bio" id="profile-bio" style="display:none;"></p>
+
+    <div class="profile-links" id="profile-links"></div>
+
+    <div id="edit-profile-btn" style="display:none;margin-bottom:16px;">
+      <a href="edit-profile.html" class="btn btn--secondary btn--sm">Edit Profile</a>
+    </div>
+
+  </div>
+
+  <!-- Filter tabs -->
+  <div class="filter-tabs" id="filter-tabs">
+    <button class="filter-tab active" onclick="setFilter('all')" id="tab-all">All</button>
+    <button class="filter-tab" onclick="setFilter('available')" id="tab-available">Available</button>
+    <button class="filter-tab" onclick="setFilter('sold')" id="tab-sold">Sold</button>
+  </div>
+
+  <!-- Grid -->
+  <div class="artwork-grid" id="artwork-grid"></div>
+
+  <!-- Empty state -->
+  <div class="empty-state" id="empty-state" style="display:none;">
+    <div class="empty-state__icon">🖼️</div>
+    <div class="empty-state__title">No artworks here yet</div>
+    <div class="empty-state__text">Check back soon.</div>
+  </div>
+
+</div>
+
+<script>
+  function esc(s) {
+    return String(s)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const isMe = params.get('me') === '1';
+  const artistId = params.get('id');
+  const currentUser = Auth.getCurrentUser();
+
+  let artist = null;
+  let allArtworks = [];
+  let currentFilter = 'all';
+
+  // ── Resolve which artist to show ───────────────────────────────────────────
+  if (isMe) {
+    if (!currentUser) { window.location.replace('login.html'); }
+    else {
+      artist = Data.getUser(currentUser.id);
+      document.getElementById('nav-dashboard').style.display = 'block';
+      document.getElementById('edit-profile-btn').style.display = 'block';
+    }
+  } else if (artistId) {
+    artist = Data.getUser(artistId);
+  } else {
+    // No id: if logged in go to own profile
+    if (currentUser) { artist = Data.getUser(currentUser.id); }
+  }
+
+  if (!artist) {
+    document.body.innerHTML = `
+      <div class="not-found" style="max-width:420px;margin:0 auto;">
+        <div class="not-found__emoji">👤</div>
+        <div class="not-found__title">Artist not found</div>
+        <div class="not-found__text">This profile doesn't exist or has been removed.</div>
+      </div>`;
+    throw new Error('Artist not found');
+  }
+
+  // ── Render header ──────────────────────────────────────────────────────────
+  document.title = artist.name + ' · Arty-one';
+  document.getElementById('nav-title').textContent = artist.name;
+
+  // Cover (use photo as blurred cover)
+  if (artist.photo) {
+    const ci = document.getElementById('cover-img');
+    ci.src = artist.photo;
+    ci.style.display = 'block';
+  }
+
+  // Avatar
+  const av = document.getElementById('profile-avatar');
+  if (artist.photo) {
+    av.innerHTML = `<img src="${artist.photo}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" alt="${esc(artist.name)}" />`;
+  } else {
+    av.textContent = artist.name.charAt(0).toUpperCase();
+    av.style.background = 'var(--lgray)';
+  }
+
+  document.getElementById('profile-name').textContent = artist.name;
+
+  if (artist.location) {
+    const loc = document.getElementById('profile-location');
+    loc.textContent = '📍 ' + artist.location;
+    loc.style.display = 'block';
+  }
+
+  if (artist.bio) {
+    const bio = document.getElementById('profile-bio');
+    bio.textContent = artist.bio;
+    bio.style.display = 'block';
+  }
+
+  const linksEl = document.getElementById('profile-links');
+  if (artist.website) {
+    linksEl.innerHTML += `<a href="${esc(artist.website)}" target="_blank" rel="noopener">🌐 Website</a>`;
+  }
+  if (artist.instagram) {
+    const handle = artist.instagram.replace('@','');
+    linksEl.innerHTML += `<a href="https://instagram.com/${esc(handle)}" target="_blank" rel="noopener">📷 @${esc(handle)}</a>`;
+  }
+
+  // ── Load artworks + count tabs ─────────────────────────────────────────────
+  allArtworks = Data.getArtworksByArtist(artist.id);
+  const totalAll = allArtworks.length;
+  const totalAvail = allArtworks.filter(a => a.available).length;
+  const totalSold  = allArtworks.filter(a => !a.available).length;
+
+  document.getElementById('tab-all').textContent       = `All (${totalAll})`;
+  document.getElementById('tab-available').textContent = `Available (${totalAvail})`;
+  document.getElementById('tab-sold').textContent      = `Sold (${totalSold})`;
+
+  // ── Filter + render grid ───────────────────────────────────────────────────
+  function setFilter(filter) {
+    currentFilter = filter;
+    ['all','available','sold'].forEach(f => {
+      document.getElementById('tab-' + f).classList.toggle('active', f === filter);
+    });
+    renderGrid();
+  }
+
+  function renderGrid() {
+    let artworks = allArtworks;
+    if (currentFilter === 'available') artworks = artworks.filter(a => a.available);
+    if (currentFilter === 'sold')      artworks = artworks.filter(a => !a.available);
+
+    const grid = document.getElementById('artwork-grid');
+    const empty = document.getElementById('empty-state');
+
+    if (artworks.length === 0) {
+      grid.innerHTML = '';
+      empty.style.display = 'block';
+      return;
+    }
+    empty.style.display = 'none';
+
+    const sorted = [...artworks].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    grid.innerHTML = sorted.map(a => {
+      const badge = a.available
+        ? `<span class="badge badge--available">Available</span>`
+        : `<span class="badge badge--sold">Sold</span>`;
+      const price = a.price ? `£${esc(a.price)}` : 'Price on request';
+      const thumb = a.image
+        ? `<img src="${a.image}" alt="${esc(a.title)}" />`
+        : `<span>🖼️</span>`;
+      return `
+        <a href="artwork.html?id=${esc(a.id)}" class="artwork-card">
+          <div class="artwork-card__img">${thumb}</div>
+          <div class="artwork-card__body">
+            <div class="artwork-card__title">${esc(a.title)}</div>
+            <div style="display:flex;align-items:center;gap:6px;margin-top:4px;">
+              ${badge}
+            </div>
+            <div class="artwork-card__price" style="margin-top:4px;">${price}</div>
+          </div>
+        </a>
+      `;
+    }).join('');
+  }
+
+  renderGrid();
+</script>
+
+</body>
+</html>
